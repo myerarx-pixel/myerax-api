@@ -1,0 +1,10 @@
+{
+  "name": "myerax-api",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "api": "npm run dev --workspace=@myera/api",
+    "shared:build": "npm run build --workspace=@myera/shared"
+  },
+  "engines": { "node": ">=20" }
+}
