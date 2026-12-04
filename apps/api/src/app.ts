@@ -27,7 +27,7 @@ app.get('/health', (_req, res) => {
 });
 
 app.get('/', (_req, res) => {
-  res.status(200).type('html').send('<!doctype html><html><body style="font-family:system-ui;padding:24px"><h1>My Era-RX API</h1><p>OK. <a href="/health">/health</a> · <a href="/legal/delete-account">Delete account</a></p></body></html>');
+  res.status(200).type('html').send('<!doctype html><html><body style="font-family:system-ui;padding:24px"><h1>My Era-RX API</h1><p>OK. <a href="/health">/health</a> · <a href="/legal/delete-account">Delete account</a> · <a href="/legal/delete-data">Delete data</a></p></body></html>');
 });
 
 /** Vercel Cron (and manual) — no setInterval on serverless. Always requires CRON_SECRET. */
@@ -115,6 +115,47 @@ app.get('/legal/delete-account', (_req, res) => {
       }
     });
   </script>
+</body>
+</html>`);
+});
+
+
+/** Public web data-deletion help page (Google Play Data safety). */
+app.get('/legal/delete-data', (_req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Delete your My Era-RX data</title>
+  <style>
+    body { font-family: Georgia, serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #142628; line-height: 1.55; }
+    h1 { font-size: 1.6rem; }
+    h2 { font-size: 1.1rem; margin-top: 1.4rem; }
+    .card { border: 1px solid #ccd; border-radius: 12px; padding: 16px; background: #fafafa; }
+    a { color: #0F3D46; }
+    .muted { color: #556; font-size: 0.95rem; }
+  </style>
+</head>
+<body>
+  <h1>Request deletion of My Era-RX data</h1>
+  <p>You can delete some or all of your personal data in <strong>My Era-RX</strong> without deleting your entire account.</p>
+  <h2>Delete data in the app</h2>
+  <div class="card">
+    <ul>
+      <li><strong>Progress photos:</strong> open Progress → Photos → delete individual photos</li>
+      <li><strong>Food logs:</strong> open Food → remove individual meal logs</li>
+      <li><strong>Community posts/comments:</strong> open your post or comment → delete</li>
+      <li><strong>Injection schedules:</strong> open schedules → delete a schedule</li>
+      <li><strong>Profile photo / profile fields:</strong> Me → Edit profile</li>
+    </ul>
+  </div>
+  <h2>Request help by email</h2>
+  <p>If you cannot use the app, email <a href="mailto:Support@myerarx.com?subject=My%20Era-RX%20data%20deletion%20request">Support@myerarx.com</a> from your account email and tell us which data you want deleted (for example photos, food logs, community posts, or weight history).</p>
+  <p>We process verified requests as soon as possible. Some limited records may be retained where required for security, backups, fraud prevention, or law.</p>
+  <h2>Delete your whole account instead</h2>
+  <p>To permanently delete your account and associated personal data, use <a href="/legal/delete-account">the account deletion page</a> or in the app go to <em>Me → Delete account</em>.</p>
 </body>
 </html>`);
 });
