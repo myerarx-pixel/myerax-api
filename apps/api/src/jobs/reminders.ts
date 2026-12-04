@@ -84,13 +84,13 @@ async function processShotReminders() {
 
     // Never put medication names or mg amounts in notification text (Apple 4.5.4 / HIPAA).
     let title = 'Shot reminder';
-    let body = 'You have a scheduled reminder. Open My Era-RX to log your dose as prescribed.';
+    let body = 'You have a scheduled reminder. Open My Era Rx to log your dose as prescribed.';
     if (kind === 'day_before') {
       title = 'Reminder for tomorrow';
-      body = 'You have a scheduled reminder tomorrow. Open My Era-RX when you are ready.';
+      body = 'You have a scheduled reminder tomorrow. Open My Era Rx when you are ready.';
     } else if (kind === 'second') {
       title = 'Shot reminder';
-      body = 'Still need to log a dose? Open My Era-RX when you are ready.';
+      body = 'Still need to log a dose? Open My Era Rx when you are ready.';
     }
 
     await sendExpoPush(

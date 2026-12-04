@@ -27,7 +27,7 @@ app.get('/health', (_req, res) => {
 });
 
 app.get('/', (_req, res) => {
-  res.status(200).type('html').send('<!doctype html><html><body style="font-family:system-ui;padding:24px"><h1>My Era-RX API</h1><p>OK. <a href="/health">/health</a> · <a href="/legal/delete-account">Delete account</a> · <a href="/legal/delete-data">Delete data</a></p></body></html>');
+  res.status(200).type('html').send('<!doctype html><html><body style="font-family:system-ui;padding:24px"><h1>My Era Rx API</h1><p>OK. <a href="/health">/health</a> · <a href="/legal/delete-account">Delete account</a> · <a href="/legal/delete-account#delete-data">Delete data</a></p></body></html>');
 });
 
 /** Vercel Cron (and manual) — no setInterval on serverless. Always requires CRON_SECRET. */
@@ -55,109 +55,139 @@ app.get('/legal/delete-account', (_req, res) => {
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Delete your My Era-RX account</title>
-  <style>
-    body { font-family: Georgia, serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #142628; line-height: 1.55; }
-    h1 { font-size: 1.6rem; }
-    .card { border: 1px solid #ccd; border-radius: 12px; padding: 16px; background: #fafafa; }
-    label { display: block; font-weight: 600; margin-top: 12px; }
-    input, textarea { width: 100%; padding: 10px; margin-top: 6px; box-sizing: border-box; }
-    button { margin-top: 16px; background: #0F3D46; color: #fff; border: 0; padding: 12px 16px; border-radius: 10px; font-weight: 600; cursor: pointer; }
-    .ok { color: #0a7; margin-top: 12px; }
-    .err { color: #b00; margin-top: 12px; }
-    .muted { color: #556; font-size: 0.95rem; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delete your account or data | My Era Rx</title>
+<meta name="description" content="How to delete your My Era Rx account or specific data. My Era Rx is operated by My Era RX LLC.">
+<style>
+  :root { --teal:#0F3D46; --ivory:#EDE3D5; --text:#1f2a2e; --muted:#5b6a6e; --line:#d9cfc1; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; color:var(--text); background:#faf7f2; line-height:1.6; }
+  header { background:var(--teal); color:#fff; padding:28px 20px; }
+  header .wrap { max-width:820px; margin:0 auto; }
+  header h1 { margin:0 0 4px; font-size:28px; }
+  header p { margin:0; opacity:.85; }
+  main { max-width:820px; margin:0 auto; padding:24px 20px 60px; }
+  h2 { color:var(--teal); font-size:20px; margin:32px 0 8px; padding-top:8px; border-top:1px solid var(--line); }
+  ul, ol { padding-left:22px; }
+  form { background:#fff; border:1px solid var(--line); border-radius:8px; padding:18px; margin:16px 0; }
+  label { display:block; font-weight:600; margin:10px 0 4px; }
+  input, textarea { width:100%; padding:10px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  textarea { min-height:80px; }
+  button { margin-top:14px; background:#b3261e; color:#fff; border:0; border-radius:6px; padding:12px 18px; font:inherit; font-weight:600; cursor:pointer; }
+  .hint { color:var(--muted); font-size:14px; }
+  .ok { color:#0a7; margin-top:12px; }
+  .err { color:#b00; margin-top:12px; }
+  a { color:var(--teal); }
+  footer { max-width:820px; margin:0 auto; padding:0 20px 40px; color:var(--muted); font-size:14px; }
+</style>
 </head>
 <body>
-  <h1>Delete your My Era-RX account</h1>
-  <p>You can permanently delete your account and associated personal data.</p>
-  <ul>
-    <li><strong>In the app (fastest):</strong> open <em>Me → Delete account</em>.</li>
-    <li><strong>Without the app:</strong> submit the form below. We process web requests as soon as possible.</li>
-  </ul>
-  <div class="card">
-    <form id="f">
-      <label for="email">Account email</label>
-      <input id="email" name="email" type="email" required placeholder="you@example.com" />
-      <label for="note">Optional note</label>
-      <textarea id="note" name="note" rows="3" placeholder="Anything we should know"></textarea>
-      <button type="submit">Request account deletion</button>
-      <p id="msg" class="muted"></p>
-    </form>
-  </div>
-  <p class="muted">Deletion removes your profile, tracking data, community posts/comments, and associated photos. Some limited records may be retained where required for security or law.</p>
-  <script>
-    const form = document.getElementById('f');
-    const msg = document.getElementById('msg');
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      msg.className = 'muted';
-      msg.textContent = 'Sending…';
-      try {
-        const res = await fetch('/account/deletion-request', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            email: document.getElementById('email').value,
-            note: document.getElementById('note').value || undefined,
-          }),
-        });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json.error || 'Request failed');
-        msg.className = 'ok';
-        msg.textContent = json.message || 'Request received.';
-        form.reset();
-      } catch (err) {
-        msg.className = 'err';
-        msg.textContent = err.message || String(err);
-      }
-    });
-  </script>
+<header><div class="wrap">
+  <h1>Delete your My Era Rx account or data</h1>
+  <p>My Era Rx app · operated by My Era RX LLC</p>
+</div></header>
+<main>
+
+<p>You can permanently delete your My Era Rx account and its data at any time. You can also delete specific data and keep your account.</p>
+
+<h2 id="in-app">Option 1: Delete your account in the app (fastest)</h2>
+<ol>
+  <li>Open the My Era Rx app and sign in.</li>
+  <li>Go to <strong>Me → Delete account</strong>.</li>
+  <li>Confirm. You are signed out, and your account and data are removed from the app right away. Remaining copies are removed as described under "What we keep".</li>
+</ol>
+
+<h2 id="web">Option 2: Request deletion on the web</h2>
+<p>Use this if you no longer have the app.</p>
+<ol>
+  <li>Enter the email address of your My Era Rx account below and select <strong>Request account deletion</strong>.</li>
+  <li>We'll email that address a confirmation link. Open it to confirm the request. This stops anyone else from deleting your account.</li>
+  <li>After you confirm, we delete your account and its data within 30 days.</li>
+</ol>
+
+<form id="f">
+  <label for="email">Account email</label>
+  <input id="email" name="email" type="email" required autocomplete="email" placeholder="you@example.com">
+  <label for="note">Note <span class="hint">(optional)</span></label>
+  <textarea id="note" name="note"></textarea>
+  <button type="submit">Request account deletion</button>
+  <p id="msg" class="hint"></p>
+</form>
+<p class="hint">Can't receive email at that address? Contact <a href="mailto:Support@myerarx.com">Support@myerarx.com</a>.</p>
+
+<h2 id="what-we-delete">What we delete</h2>
+<ul>
+  <li>Your account: name, email address, sign-in details, gender, units and profile photo</li>
+  <li>Medication and dose logs, regimens and injection schedules</li>
+  <li>Weight logs, body measurements, height and goals</li>
+  <li>Food logs and calorie goal</li>
+  <li>Progress photos</li>
+  <li>Community posts, comments, likes and post photos (removed from the community)</li>
+  <li>Device notification tokens and notification settings</li>
+</ul>
+
+<h2 id="what-we-keep">What we keep, and for how long</h2>
+<ul>
+  <li><strong>Deletion record:</strong> the email address and request dates, kept for 2 years to show the deletion was completed. It contains no health data.</li>
+  <li><strong>Backups:</strong> database backups that contain your data are overwritten within 30 days of deletion.</li>
+  <li><strong>Server logs:</strong> IP address and request logs are deleted within 30 days.</li>
+  <li><strong>Legal requirements:</strong> if the law requires us to keep certain information, or we need it for a legal claim, we keep only that information, only for as long as it is needed.</li>
+</ul>
+<p>We don't keep your health or tracking data after these periods.</p>
+
+<h2 id="delete-data">Delete specific data without deleting your account</h2>
+<p>In the app:</p>
+<ul>
+  <li><strong>Food logs:</strong> Food → open a meal entry → Delete</li>
+  <li><strong>Injection schedules:</strong> Me → Shot Days → open a schedule → Delete schedule</li>
+  <li><strong>Community posts and comments:</strong> open your post or comment → Delete</li>
+  <li><strong>Profile photo and details:</strong> Me → Edit profile</li>
+</ul>
+<p>By email (for <strong>progress photos, dose logs and regimens, weight logs and measurements</strong>, or anything else): send a request from your account's email address to <a href="mailto:Support@myerarx.com?subject=My%20Era%20Rx%20data%20deletion%20request">Support@myerarx.com</a> with the subject "My Era Rx data deletion request", saying which data to delete. We may need to verify your identity. We complete verified requests within 30 days.</p>
+
+<h2 id="more">More information</h2>
+<p>See our <a href="https://myerax-legal-rkf5.vercel.app/privacy/">Privacy Policy</a>. Questions: <a href="mailto:Support@myerarx.com">Support@myerarx.com</a><br>
+My Era RX LLC, 7901 4th St N, Suite 300, St. Petersburg, FL 33702</p>
+
+</main>
+<footer>
+  © 2026 My Era RX LLC · <a href="https://myerax-legal-rkf5.vercel.app/privacy/">Privacy Policy</a> · <a href="https://myerax-legal-rkf5.vercel.app/terms/">Terms of Use</a>
+</footer>
+<script>
+  const form = document.getElementById('f');
+  const msg = document.getElementById('msg');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    msg.className = 'hint';
+    msg.textContent = 'Sending…';
+    try {
+      const res = await fetch('/account/deletion-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('email').value,
+          note: document.getElementById('note').value || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Request failed');
+      msg.className = 'ok';
+      msg.textContent = json.message || 'Request received.';
+      form.reset();
+    } catch (err) {
+      msg.className = 'err';
+      msg.textContent = err.message || String(err);
+    }
+  });
+</script>
 </body>
 </html>`);
 });
 
-
-/** Public web data-deletion help page (Google Play Data safety). */
+/** Legacy URL — data deletion is now a section on the account deletion page. */
 app.get('/legal/delete-data', (_req, res) => {
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.send(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Delete your My Era-RX data</title>
-  <style>
-    body { font-family: Georgia, serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #142628; line-height: 1.55; }
-    h1 { font-size: 1.6rem; }
-    h2 { font-size: 1.1rem; margin-top: 1.4rem; }
-    .card { border: 1px solid #ccd; border-radius: 12px; padding: 16px; background: #fafafa; }
-    a { color: #0F3D46; }
-    .muted { color: #556; font-size: 0.95rem; }
-  </style>
-</head>
-<body>
-  <h1>Request deletion of My Era-RX data</h1>
-  <p>You can delete some or all of your personal data in <strong>My Era-RX</strong> without deleting your entire account.</p>
-  <h2>Delete data in the app</h2>
-  <div class="card">
-    <ul>
-      <li><strong>Progress photos:</strong> open Progress → Photos → delete individual photos</li>
-      <li><strong>Food logs:</strong> open Food → remove individual meal logs</li>
-      <li><strong>Community posts/comments:</strong> open your post or comment → delete</li>
-      <li><strong>Injection schedules:</strong> open schedules → delete a schedule</li>
-      <li><strong>Profile photo / profile fields:</strong> Me → Edit profile</li>
-    </ul>
-  </div>
-  <h2>Request help by email</h2>
-  <p>If you cannot use the app, email <a href="mailto:Support@myerarx.com?subject=My%20Era-RX%20data%20deletion%20request">Support@myerarx.com</a> from your account email and tell us which data you want deleted (for example photos, food logs, community posts, or weight history).</p>
-  <p>We process verified requests as soon as possible. Some limited records may be retained where required for security, backups, fraud prevention, or law.</p>
-  <h2>Delete your whole account instead</h2>
-  <p>To permanently delete your account and associated personal data, use <a href="/legal/delete-account">the account deletion page</a> or in the app go to <em>Me → Delete account</em>.</p>
-</body>
-</html>`);
+  res.redirect(301, '/legal/delete-account#delete-data');
 });
 
 app.use('/auth', authRoutes);

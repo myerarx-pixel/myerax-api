@@ -103,7 +103,7 @@ router.post('/deletion-request', async (req, res) => {
   return res.status(201).json({
     ok: true,
     message:
-      'We received your deletion request. You can also delete instantly in the app under Me → Delete account. We process web requests as soon as possible.',
+      'We received your deletion request. Check your email for a confirmation link. We delete verified requests within 30 days. You can also delete instantly in the app under Me → Delete account.',
   });
 });
 
