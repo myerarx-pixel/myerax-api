@@ -26,6 +26,10 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true, service: 'myera-api' });
 });
 
+app.get('/', (_req, res) => {
+  res.status(200).type('html').send('<!doctype html><html><body style="font-family:system-ui;padding:24px"><h1>My Era-RX API</h1><p>OK. <a href="/health">/health</a> · <a href="/legal/delete-account">Delete account</a></p></body></html>');
+});
+
 /** Vercel Cron (and manual) — no setInterval on serverless. Always requires CRON_SECRET. */
 app.get('/admin/cron/reminders', async (req, res) => {
   const secret = process.env.CRON_SECRET;
