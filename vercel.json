@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "installCommand": "npm install && npm run shared:build && mkdir -p node_modules/@myera && rm -rf node_modules/@myera/shared && cp -a packages/shared node_modules/@myera/shared",
+  "installCommand": "npm install && npm run shared:build && mkdir -p apps/api/node_modules/@myera && rm -rf apps/api/node_modules/@myera/shared && cp -a packages/shared apps/api/node_modules/@myera/shared && mkdir -p node_modules/@myera && rm -rf node_modules/@myera/shared && cp -a packages/shared node_modules/@myera/shared",
   "builds": [
     {
       "src": "apps/api/api/index.ts",
@@ -8,6 +8,7 @@
       "config": {
         "includeFiles": [
           "packages/shared/**",
+          "apps/api/node_modules/@myera/shared/**",
           "node_modules/@myera/shared/**"
         ]
       }
