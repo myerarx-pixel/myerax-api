@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { injectionScheduleSchema } from '@myera/shared';
+import { injectionScheduleSchema } from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
 

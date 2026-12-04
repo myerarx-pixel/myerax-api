@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createProgressPhotoSchema, updateProgressPhotoSchema } from '@myera/shared';
+import { createProgressPhotoSchema, updateProgressPhotoSchema } from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
 import { destroyCloudinaryAsset, signedDeliveryUrl } from '../lib/cloudinary';

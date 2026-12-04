@@ -4,7 +4,7 @@ import {
   communityForGender,
   onboardingSchema,
   updateProfileSchema,
-} from '@myera/shared';
+} from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
 

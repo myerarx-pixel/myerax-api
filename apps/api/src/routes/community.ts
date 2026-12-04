@@ -4,7 +4,7 @@ import {
   createPostSchema,
   hideMemberSchema,
   reportPostSchema,
-} from '@myera/shared';
+} from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
 import {

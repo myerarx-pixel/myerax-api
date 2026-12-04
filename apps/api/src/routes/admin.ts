@@ -5,7 +5,7 @@ import {
   adminReportActionSchema,
   adminSuspendSchema,
   createAnnouncementSchema,
-} from '@myera/shared';
+} from '../shared';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
 import { destroyPostMedia } from '../lib/cloudinary';

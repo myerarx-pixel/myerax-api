@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { chartRangeSchema, createWeightLogSchema, type ChartRange } from '@myera/shared';
+import { chartRangeSchema, createWeightLogSchema, type ChartRange } from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
 

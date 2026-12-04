@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { createMeasurementLogSchema, createMeasurementTypeSchema } from '@myera/shared';
+import { createMeasurementLogSchema, createMeasurementTypeSchema } from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
 

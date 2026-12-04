@@ -1,4 +1,4 @@
-import type { FoodSearchResult } from '@myera/shared';
+import type { FoodSearchResult } from '../shared';
 
 type Staple = FoodSearchResult & { keywords: string[] };
 

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { snoozeShotSchema, upsertShotScheduleSchema } from '@myera/shared';
+import { snoozeShotSchema, upsertShotScheduleSchema } from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
 import { computeNextFireAt } from '../lib/shotSchedule';

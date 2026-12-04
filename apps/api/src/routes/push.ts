@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { notificationPrefsSchema, pushTokenSchema } from '@myera/shared';
+import { notificationPrefsSchema, pushTokenSchema } from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
 

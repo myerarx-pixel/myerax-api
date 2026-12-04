@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { cloudinarySignSchema } from '@myera/shared';
+import { cloudinarySignSchema } from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
 import { env } from '../env';
 import {
