@@ -48,10 +48,12 @@ export const updateProfileSchema = z.object({
   units: unitsSchema.optional(),
 });
 
-/** Record Terms + Privacy acceptance (versioned). */
+/** Record Terms + Privacy + health consent + age confirmation (versioned). */
 export const acceptLegalSchema = z.object({
   terms_version: z.string().min(1).max(40),
   privacy_version: z.string().min(1).max(40),
+  health_consent_version: z.string().min(1).max(40),
+  age_confirmed: z.literal(true),
 });
 
 export const createRegimenSchema = z.object({
@@ -95,6 +97,12 @@ export const createMeasurementLogSchema = z.object({
   type_id: z.string().uuid(),
   value_in: z.number().positive().max(200),
   logged_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+/** Patch an existing measurement log (correct / update the stored value). */
+export const updateMeasurementLogSchema = z.object({
+  value_in: z.number().positive().max(200).optional(),
+  logged_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 
 export const pushTokenSchema = z.object({
@@ -180,6 +188,14 @@ export const createCommentSchema = z.object({
 export const reportPostSchema = z.object({
   reason: reportReasonSchema,
   hide_author: z.boolean().optional().default(false),
+});
+
+export const reportCommentSchema = z.object({
+  reason: reportReasonSchema,
+});
+
+export const reportMemberSchema = z.object({
+  reason: reportReasonSchema,
 });
 
 export const hideMemberSchema = z.object({

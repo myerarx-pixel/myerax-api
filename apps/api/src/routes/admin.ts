@@ -9,6 +9,7 @@ import {
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
 import { destroyPostMedia } from '../lib/cloudinary';
+import { hardDeleteUserAccount } from '../lib/hardDeleteUser';
 import { publishAnnouncement } from '../jobs/reminders';
 
 const router = Router();
@@ -16,19 +17,39 @@ router.use(requireAuth, requireAdmin);
 
 router.get('/reports', async (_req, res) => {
   const sb = getAdminClient();
-  const { data, error } = await sb
-    .from('post_reports')
-    .select(
-      'id, reason, status, created_at, reporter_id, post_id, community_posts(id, body, author_id, community_id, removed_at, communities(slug, name))'
-    )
-    .eq('status', 'open')
-    .order('created_at', { ascending: false })
-    .limit(100);
-  if (error) return res.status(500).json({ error: error.message });
+  const [postsRes, commentsRes, membersRes] = await Promise.all([
+    sb
+      .from('post_reports')
+      .select(
+        'id, reason, status, created_at, reporter_id, post_id, community_posts(id, body, author_id, community_id, removed_at, communities(slug, name))'
+      )
+      .eq('status', 'open')
+      .order('created_at', { ascending: false })
+      .limit(100),
+    sb
+      .from('comment_reports')
+      .select(
+        'id, reason, status, created_at, reporter_id, comment_id, post_comments(id, body, author_id, post_id)'
+      )
+      .eq('status', 'open')
+      .order('created_at', { ascending: false })
+      .limit(100),
+    sb
+      .from('member_reports')
+      .select(
+        'id, reason, status, created_at, reporter_id, reported_user_id, profiles:reported_user_id(id, full_name, email, suspended_at)'
+      )
+      .eq('status', 'open')
+      .order('created_at', { ascending: false })
+      .limit(100),
+  ]);
 
-  // Aggregate counts per post
+  if (postsRes.error) return res.status(500).json({ error: postsRes.error.message });
+  if (commentsRes.error) return res.status(500).json({ error: commentsRes.error.message });
+  if (membersRes.error) return res.status(500).json({ error: membersRes.error.message });
+
   const byPost = new Map<string, any>();
-  for (const r of data || []) {
+  for (const r of postsRes.data || []) {
     const postId = r.post_id as string;
     if (!byPost.has(postId)) {
       byPost.set(postId, { ...r, report_count: 1, reasons: [r.reason] });
@@ -38,7 +59,36 @@ router.get('/reports', async (_req, res) => {
       cur.reasons.push(r.reason);
     }
   }
-  return res.json({ reports: Array.from(byPost.values()) });
+
+  const byComment = new Map<string, any>();
+  for (const r of commentsRes.data || []) {
+    const commentId = r.comment_id as string;
+    if (!byComment.has(commentId)) {
+      byComment.set(commentId, { ...r, report_count: 1, reasons: [r.reason] });
+    } else {
+      const cur = byComment.get(commentId);
+      cur.report_count += 1;
+      cur.reasons.push(r.reason);
+    }
+  }
+
+  const byMember = new Map<string, any>();
+  for (const r of membersRes.data || []) {
+    const memberId = r.reported_user_id as string;
+    if (!byMember.has(memberId)) {
+      byMember.set(memberId, { ...r, report_count: 1, reasons: [r.reason] });
+    } else {
+      const cur = byMember.get(memberId);
+      cur.report_count += 1;
+      cur.reasons.push(r.reason);
+    }
+  }
+
+  return res.json({
+    reports: Array.from(byPost.values()),
+    comment_reports: Array.from(byComment.values()),
+    member_reports: Array.from(byMember.values()),
+  });
 });
 
 router.post('/reports/:id/action', async (req, res) => {
@@ -80,6 +130,65 @@ router.post('/reports/:id/action', async (req, res) => {
         after_url: null,
       })
       .eq('id', report.post_id);
+  }
+
+  return res.json({ ok: true, status });
+});
+
+router.post('/comment-reports/:id/action', async (req, res) => {
+  const parsed = adminReportActionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+
+  const sb = getAdminClient();
+  const { data: report, error: fetchErr } = await sb
+    .from('comment_reports')
+    .select('id, comment_id')
+    .eq('id', req.params.id)
+    .maybeSingle();
+  if (fetchErr || !report) return res.status(404).json({ error: 'Report not found' });
+
+  const status = parsed.data.action === 'remove' ? 'removed' : 'kept';
+  const now = new Date().toISOString();
+
+  await sb
+    .from('comment_reports')
+    .update({ status, reviewed_at: now, reviewed_by: req.user!.id })
+    .eq('comment_id', report.comment_id)
+    .eq('status', 'open');
+
+  if (parsed.data.action === 'remove') {
+    await sb.from('post_comments').delete().eq('id', report.comment_id);
+  }
+
+  return res.json({ ok: true, status });
+});
+
+router.post('/member-reports/:id/action', async (req, res) => {
+  const parsed = adminReportActionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+
+  const sb = getAdminClient();
+  const { data: report, error: fetchErr } = await sb
+    .from('member_reports')
+    .select('id, reported_user_id')
+    .eq('id', req.params.id)
+    .maybeSingle();
+  if (fetchErr || !report) return res.status(404).json({ error: 'Report not found' });
+
+  const status = parsed.data.action === 'remove' ? 'removed' : 'kept';
+  const now = new Date().toISOString();
+
+  await sb
+    .from('member_reports')
+    .update({ status, reviewed_at: now, reviewed_by: req.user!.id })
+    .eq('reported_user_id', report.reported_user_id)
+    .eq('status', 'open');
+
+  if (parsed.data.action === 'remove') {
+    await sb
+      .from('profiles')
+      .update({ suspended_at: now, updated_at: now })
+      .eq('id', report.reported_user_id);
   }
 
   return res.json({ ok: true, status });
@@ -165,7 +274,35 @@ router.get('/deletion-requests', async (_req, res) => {
 });
 
 router.post('/deletion-requests/:id/complete', async (req, res) => {
-  const { error } = await getAdminClient()
+  const sb = getAdminClient();
+  const { data: request, error: fetchErr } = await sb
+    .from('account_deletion_requests')
+    .select('id, email, status')
+    .eq('id', req.params.id)
+    .maybeSingle();
+  if (fetchErr || !request) return res.status(404).json({ error: 'Request not found' });
+  if (request.status !== 'open') {
+    return res.status(400).json({ error: 'Request is already processed' });
+  }
+
+  const email = String(request.email || '').trim().toLowerCase();
+  if (email) {
+    const { data: profile } = await sb
+      .from('profiles')
+      .select('id')
+      .ilike('email', email)
+      .is('deleted_at', null)
+      .maybeSingle();
+    if (profile?.id) {
+      try {
+        await hardDeleteUserAccount(profile.id);
+      } catch (e: any) {
+        return res.status(500).json({ error: e?.message || 'Could not delete account' });
+      }
+    }
+  }
+
+  const { error } = await sb
     .from('account_deletion_requests')
     .update({
       status: 'completed',

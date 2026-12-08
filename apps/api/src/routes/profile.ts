@@ -48,20 +48,24 @@ router.patch('/profile', requireAuth, async (req, res) => {
   return res.json({ profile: data });
 });
 
-/** Persist Terms + Privacy acceptance (version + timestamp). */
+/** Persist Terms + Privacy + health consent + age confirmation. */
 router.post('/accept-legal', async (req, res) => {
   const parsed = acceptLegalSchema.safeParse(req.body || {});
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten() });
   }
+  const now = new Date().toISOString();
   const sb = getAdminClient();
   const { data, error } = await sb
     .from('profiles')
     .update({
       terms_version: parsed.data.terms_version,
       privacy_version: parsed.data.privacy_version,
-      legal_accepted_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      legal_accepted_at: now,
+      age_confirmed_at: now,
+      health_consent_version: parsed.data.health_consent_version,
+      health_consent_accepted_at: now,
+      updated_at: now,
     })
     .eq('id', req.user!.id)
     .select('*, community:communities(*)')
@@ -72,6 +76,8 @@ router.post('/accept-legal', async (req, res) => {
     accepted_at: data?.legal_accepted_at,
     terms_version: data?.terms_version,
     privacy_version: data?.privacy_version,
+    health_consent_version: data?.health_consent_version,
+    age_confirmed_at: data?.age_confirmed_at,
   });
 });
 
@@ -82,6 +88,19 @@ router.post('/onboarding', requireAuth, async (req, res) => {
   }
   const input = parsed.data;
   const sb = getAdminClient();
+
+  const { data: existing, error: existingErr } = await sb
+    .from('profiles')
+    .select('age_confirmed_at, health_consent_accepted_at')
+    .eq('id', req.user!.id)
+    .maybeSingle();
+  if (existingErr) return res.status(500).json({ error: existingErr.message });
+  if (!existing?.age_confirmed_at || !existing?.health_consent_accepted_at) {
+    return res.status(400).json({
+      error:
+        'Confirm you are 18+, live in the United States, and consent to health data collection before finishing setup.',
+    });
+  }
 
   let communitySlug: 'women' | 'men';
   try {

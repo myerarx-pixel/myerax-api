@@ -1,5 +1,9 @@
 import { Router } from 'express';
-import { createMeasurementLogSchema, createMeasurementTypeSchema } from '../shared';
+import {
+  createMeasurementLogSchema,
+  createMeasurementTypeSchema,
+  updateMeasurementLogSchema,
+} from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
 
@@ -76,6 +80,7 @@ router.get('/summary', requireAuth, async (req, res) => {
           : null;
       return {
         type,
+        latest_log_id: latest?.id ?? null,
         latest_value_in: latest ? Number(latest.value_in) : null,
         latest_logged_on: latest?.logged_on ?? null,
         first_value_in: first ? Number(first.value_in) : null,
@@ -108,6 +113,29 @@ router.post('/logs', requireAuth, async (req, res) => {
     .single();
   if (error) return res.status(500).json({ error: error.message });
   return res.status(201).json({ log: data });
+});
+
+router.patch('/logs/:id', requireAuth, async (req, res) => {
+  const parsed = updateMeasurementLogSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  if (parsed.data.value_in == null && parsed.data.logged_on == null) {
+    return res.status(400).json({ error: 'Nothing to update' });
+  }
+
+  const patch: Record<string, unknown> = {};
+  if (parsed.data.value_in != null) patch.value_in = parsed.data.value_in;
+  if (parsed.data.logged_on != null) patch.logged_on = parsed.data.logged_on;
+
+  const { data, error } = await getAdminClient()
+    .from('measurement_logs')
+    .update(patch)
+    .eq('id', req.params.id)
+    .eq('user_id', req.user!.id)
+    .select('*, type:measurement_types(*)')
+    .maybeSingle();
+  if (error) return res.status(500).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: 'Measurement not found' });
+  return res.json({ log: data });
 });
 
 export default router;

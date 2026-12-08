@@ -3,6 +3,8 @@ import {
   createCommentSchema,
   createPostSchema,
   hideMemberSchema,
+  reportCommentSchema,
+  reportMemberSchema,
   reportPostSchema,
 } from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
@@ -513,6 +515,72 @@ router.post('/posts/:id/report', async (req, res) => {
       );
     }
 
+    return res.json({ ok: true });
+  } catch (e: any) {
+    return res.status(e.status || 400).json({ error: e.message });
+  }
+});
+
+router.post('/comments/:id/report', async (req, res) => {
+  try {
+    const parsed = reportCommentSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+
+    const profile = await getMemberContext(req.user!.id);
+    const sb = getAdminClient();
+    const { data: comment, error: cErr } = await sb
+      .from('post_comments')
+      .select('id, author_id, post_id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (cErr || !comment) return res.status(404).json({ error: 'Comment not found' });
+    await assertPostInCommunity(comment.post_id, profile.community_id);
+    if (comment.author_id === req.user!.id) {
+      return res.status(400).json({ error: 'You cannot report your own comment' });
+    }
+
+    const { error } = await sb.from('comment_reports').upsert(
+      {
+        comment_id: comment.id,
+        reporter_id: req.user!.id,
+        reason: parsed.data.reason,
+        status: 'open',
+      },
+      { onConflict: 'comment_id,reporter_id' }
+    );
+    if (error) return res.status(500).json({ error: error.message });
+    return res.json({ ok: true });
+  } catch (e: any) {
+    return res.status(e.status || 400).json({ error: e.message });
+  }
+});
+
+router.post('/members/:id/report', async (req, res) => {
+  try {
+    const parsed = reportMemberSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+    if (req.params.id === req.user!.id) {
+      return res.status(400).json({ error: 'You cannot report yourself' });
+    }
+    await getMemberContext(req.user!.id);
+    const sb = getAdminClient();
+    const { data: target, error: tErr } = await sb
+      .from('profiles')
+      .select('id')
+      .eq('id', req.params.id)
+      .maybeSingle();
+    if (tErr || !target) return res.status(404).json({ error: 'Member not found' });
+
+    const { error } = await sb.from('member_reports').upsert(
+      {
+        reported_user_id: target.id,
+        reporter_id: req.user!.id,
+        reason: parsed.data.reason,
+        status: 'open',
+      },
+      { onConflict: 'reported_user_id,reporter_id' }
+    );
+    if (error) return res.status(500).json({ error: error.message });
     return res.json({ ok: true });
   } catch (e: any) {
     return res.status(e.status || 400).json({ error: e.message });

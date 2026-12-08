@@ -102,8 +102,8 @@ app.get('/legal/delete-account', (_req, res) => {
 <p>Use this if you no longer have the app.</p>
 <ol>
   <li>Enter the email address of your My Era Rx account below and select <strong>Request account deletion</strong>.</li>
-  <li>We'll email that address a confirmation link. Open it to confirm the request. This stops anyone else from deleting your account.</li>
-  <li>After you confirm, we delete your account and its data within 30 days.</li>
+  <li>We process verified deletion requests within 30 days.</li>
+  <li>If you still have the app, you can also delete instantly under <strong>Me → Delete account</strong>.</li>
 </ol>
 
 <form id="f">
