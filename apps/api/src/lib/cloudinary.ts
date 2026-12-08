@@ -55,14 +55,51 @@ export async function destroyCloudinaryAsset(publicId: string | null | undefined
   }
 }
 
-/** Best-effort public_id from a Cloudinary delivery URL. */
+/**
+ * Best-effort public_id from a Cloudinary delivery URL.
+ * Strips signature tokens (`s--…--`), transforms, and `v123` version segments so
+ * already-signed URLs are not re-parsed into a bogus public_id (which double-signs
+ * and 404s on feed).
+ */
 export function publicIdFromCloudinaryUrl(url: string | null | undefined): string | null {
   if (!url || typeof url !== 'string') return null;
-  const m = url.match(
-    /\/image\/(?:upload|authenticated)\/(?:[^/]+\/)*?(?:v\d+\/)?(.+?)(?:\.[a-zA-Z0-9]+)?(?:\?|$)/
-  );
+  let pathname = url;
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    /* keep raw string */
+  }
+  const m = pathname.match(/\/image\/(?:upload|authenticated)\/(.+)$/);
   if (!m?.[1]) return null;
-  return m[1].replace(/\.[a-zA-Z0-9]+$/, '') || null;
+
+  const parts = m[1].split('/').filter(Boolean);
+  if (!parts.length) return null;
+
+  // Drop trailing file extension from last segment only.
+  parts[parts.length - 1] = parts[parts.length - 1].replace(/\.[a-zA-Z0-9]+$/i, '');
+
+  const publicParts: string[] = [];
+  let inPublicId = false;
+  for (const part of parts) {
+    if (!inPublicId) {
+      if (/^s--.+--$/.test(part)) continue; // URL signature
+      if (/^v\d+$/.test(part)) {
+        inPublicId = true; // next segments are public_id
+        continue;
+      }
+      // Transformation segment (w_200, c_fill, f_auto, …)
+      if (part.includes(',') || /^(?:[a-z]{1,3}_|[a-z]+_)/i.test(part)) continue;
+      inPublicId = true;
+      publicParts.push(part);
+      continue;
+    }
+    publicParts.push(part);
+  }
+
+  const id = publicParts.join('/');
+  // Guard: never return a path that still embeds a signature token
+  if (!id || id.includes('s--')) return null;
+  return id;
 }
 
 /** Destroy every image attached to a community post (policy takedown / author delete). */
