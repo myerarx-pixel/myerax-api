@@ -112,7 +112,7 @@ async function searchOpenFoodFacts(q: string): Promise<FoodSearchResult[]> {
   url.searchParams.set('search_simple', '1');
   url.searchParams.set('action', 'process');
   url.searchParams.set('json', '1');
-  url.searchParams.set('page_size', '30');
+  url.searchParams.set('page_size', '15');
   url.searchParams.set('fields', [
     'code',
     'product_name',
@@ -127,7 +127,7 @@ async function searchOpenFoodFacts(q: string): Promise<FoodSearchResult[]> {
 
   const resp = await fetch(url.toString(), {
     headers: { 'User-Agent': 'MyEra/1.0 (member companion; food search)' },
-    signal: AbortSignal.timeout(7000),
+    signal: AbortSignal.timeout(2500),
   });
   if (!resp.ok) throw new Error(`Open Food Facts ${resp.status}`);
   const json = (await resp.json()) as { products?: any[] };
@@ -142,7 +142,7 @@ async function searchUsda(q: string): Promise<FoodSearchResult[]> {
   url.searchParams.set('api_key', env.usdaFdcApiKey);
   url.searchParams.set('query', q);
   url.searchParams.set('pageSize', '15');
-  const resp = await fetch(url.toString(), { signal: AbortSignal.timeout(7000) });
+  const resp = await fetch(url.toString(), { signal: AbortSignal.timeout(2500) });
   if (!resp.ok) throw new Error(`USDA FoodData Central ${resp.status}`);
   const json = (await resp.json()) as { foods?: any[] };
   return (json.foods || [])
@@ -190,6 +190,11 @@ router.get('/search', requireAuth, async (req, res) => {
   }
 
   const local = searchCommonFoods(q);
+  // Local staples already cover the query — skip slow remote APIs.
+  if (local.length >= 8) {
+    return res.json({ results: mergeFoods(local), local_only: true });
+  }
+
   const [off, usda] = await Promise.all([
     searchOpenFoodFacts(q).catch((e) => {
       console.warn('[food] open food facts', e?.message || e);

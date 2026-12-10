@@ -19,7 +19,12 @@ import adminRoutes from './routes/admin';
 import { runReminderTick } from './jobs/reminders';
 
 const app = express();
-app.use(cors({ origin: env.corsOrigin === '*' ? true : env.corsOrigin }));
+app.use(
+  cors({
+    origin: env.corsOrigin === '*' ? true : env.corsOrigin,
+    maxAge: 86400,
+  })
+);
 app.use(express.json({ limit: '15mb' }));
 
 app.get('/health', (_req, res) => {

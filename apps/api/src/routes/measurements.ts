@@ -54,12 +54,12 @@ router.get('/summary', requireAuth, async (req, res) => {
 
   const { data: logs, error: lErr } = await sb
     .from('measurement_logs')
-    .select('*')
+    .select('*, type:measurement_types(*)')
     .eq('user_id', req.user!.id)
     .order('logged_on', { ascending: true });
   if (lErr) return res.status(500).json({ error: lErr.message });
 
-  const byType = new Map<string, typeof logs>();
+  const byType = new Map<string, NonNullable<typeof logs>>();
   for (const log of logs || []) {
     const arr = byType.get(log.type_id) || [];
     arr.push(log);
@@ -94,7 +94,21 @@ router.get('/summary', requireAuth, async (req, res) => {
     (s) => s.type.is_system || s.latest_value_in != null || s.type.user_id === req.user!.id
   );
 
-  return res.json({ measurements: filtered });
+  const history = [...(logs || [])].sort((a, b) =>
+    String(b.logged_on).localeCompare(String(a.logged_on))
+  );
+
+  return res.json({ measurements: filtered, logs: history });
+});
+
+router.get('/logs', requireAuth, async (req, res) => {
+  const { data, error } = await getAdminClient()
+    .from('measurement_logs')
+    .select('*, type:measurement_types(*)')
+    .eq('user_id', req.user!.id)
+    .order('logged_on', { ascending: false });
+  if (error) return res.status(500).json({ error: error.message });
+  return res.json({ logs: data || [] });
 });
 
 router.post('/logs', requireAuth, async (req, res) => {
