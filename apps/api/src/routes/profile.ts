@@ -2,6 +2,8 @@ import { Router } from 'express';
 import {
   acceptLegalSchema,
   communityForGender,
+  missingConsentItems,
+  missingConsentMessage,
   onboardingSchema,
   updateProfileSchema,
 } from '../shared';
@@ -95,11 +97,10 @@ router.post('/onboarding', requireAuth, async (req, res) => {
     .eq('id', req.user!.id)
     .maybeSingle();
   if (existingErr) return res.status(500).json({ error: existingErr.message });
-  if (!existing?.age_confirmed_at || !existing?.health_consent_accepted_at) {
-    return res.status(400).json({
-      error:
-        'Confirm you are 18+, live in the United States, and consent to health data collection before finishing setup.',
-    });
+  const missing = missingConsentItems(existing);
+  const consentError = missingConsentMessage(missing);
+  if (consentError) {
+    return res.status(400).json({ error: consentError });
   }
 
   let communitySlug: 'women' | 'men';

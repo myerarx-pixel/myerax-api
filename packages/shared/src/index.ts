@@ -2,6 +2,7 @@ export * from './tokens';
 export * from './types';
 export * from './schemas';
 export * from './doses';
+export * from './consent';
 
 export function communityForGender(
   gender: 'woman' | 'man' | 'non_binary' | 'other',

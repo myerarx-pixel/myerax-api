@@ -119,6 +119,6 @@ export const radii = {
   buttonSm: 11,
   field: 14,
   chip: 99,
-  iconBtn: 12,
+  iconBtn: 16,
   tabBar: 34,
 } as const;
