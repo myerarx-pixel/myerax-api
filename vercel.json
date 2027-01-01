@@ -11,5 +11,8 @@
     }
   ],
   "routes": [{ "src": "/(.*)", "dest": "/apps/api/api/index.ts" }],
-  "crons": [{ "path": "/admin/cron/reminders", "schedule": "0 12 * * *" }]
+  "crons": [
+    { "path": "/admin/cron/reminders", "schedule": "0 12 * * *" },
+    { "path": "/admin/cron/moderation", "schedule": "7,37 * * * *" }
+  ]
 }
