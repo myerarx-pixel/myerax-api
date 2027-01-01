@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { User } from '@supabase/supabase-js';
-import { requireAuth } from '../middleware/auth';
+import { accountBlock, requireAuth } from '../middleware/auth';
+import { callRpc } from '../lib/rpc';
 import { getAdminClient } from '../supabase';
 
 const router = Router();
@@ -38,6 +39,14 @@ router.post('/prepare-signup', async (req, res) => {
   }
 
   try {
+    // Before anything else: an ejected account carries an auth ban, which must never be
+    // mistaken for an old in-app deletion and cleared.
+    if (await callRpc<boolean>('is_banned_email', { p_email: email })) {
+      return res.status(403).json({
+        error: 'This email can’t be used to create an account.',
+        code: 'ACCOUNT_BANNED',
+      });
+    }
     const user = await findUserByEmail(email);
     if (!user) return res.json({ ok: true });
 
@@ -74,6 +83,8 @@ router.post('/sync-profile', requireAuth, async (req, res) => {
 
   const { data: existing } = await sb.from('profiles').select('*').eq('id', userId).maybeSingle();
   if (existing) {
+    const blocked = accountBlock(existing);
+    if (blocked) return res.status(blocked.status).json({ error: blocked.error, code: blocked.code });
     return res.json({ profile: existing });
   }
 

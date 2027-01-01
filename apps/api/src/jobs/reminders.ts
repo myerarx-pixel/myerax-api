@@ -1,4 +1,5 @@
 import { getAdminClient } from '../supabase';
+import { runModerationDeadlineCheck } from '../lib/moderationAlerts';
 import { sendExpoPush, userIdsForAudience } from '../lib/pushSend';
 import {
   computeNextFireAt,
@@ -19,6 +20,7 @@ export async function runReminderTick() {
     // Injection-day reminders are scheduled on-device (see mobile injectionReminders.ts);
     // the legacy server-side shot push is retired to avoid duplicates.
     await processDueAnnouncements();
+    await runModerationDeadlineCheck();
   } finally {
     running = false;
   }

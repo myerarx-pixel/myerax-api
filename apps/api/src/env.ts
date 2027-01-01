@@ -13,6 +13,10 @@ function required(name: string, fallback?: string): string {
   return value;
 }
 
+function emailList(raw: string | undefined): string[] {
+  return (raw || '').split(',').map((v) => v.trim()).filter(Boolean);
+}
+
 export const env = {
   port: Number(process.env.API_PORT || 3001),
   corsOrigin: process.env.CORS_ORIGIN || '*',
@@ -23,4 +27,11 @@ export const env = {
   cloudinaryApiKey: required('CLOUDINARY_API_KEY'),
   cloudinaryApiSecret: required('CLOUDINARY_API_SECRET'),
   usdaFdcApiKey: process.env.USDA_FDC_API_KEY || '',
+  // Moderation alerts. Push to admin accounts always runs; email and webhook are optional extras.
+  adminUrl: process.env.ADMIN_URL || '',
+  moderationWebhookUrl: process.env.MODERATION_WEBHOOK_URL || '',
+  resendApiKey: process.env.RESEND_API_KEY || '',
+  moderationEmailFrom: process.env.MODERATION_EMAIL_FROM || '',
+  moderationEmails: emailList(process.env.MODERATION_ALERT_EMAILS),
+  moderationEscalationEmails: emailList(process.env.MODERATION_ESCALATION_EMAILS),
 };

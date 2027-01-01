@@ -3,6 +3,9 @@ export * from './types';
 export * from './schemas';
 export * from './doses';
 export * from './consent';
+export * from './legal';
+export * from './moderation';
+export * from './nutrition';
 
 export function communityForGender(
   gender: 'woman' | 'man' | 'non_binary' | 'other',
@@ -73,16 +76,3 @@ export function weekNumberSince(startIso: string, now = new Date()): number {
   const weeks = Math.floor(diffMs / (7 * 24 * 60 * 60 * 1000)) + 1;
   return Math.max(1, weeks);
 }
-
-export const DEFAULT_CALORIE_GOAL = 1600;
-
-export const REPORT_REASON_LABELS: Record<
-  'spam' | 'harassment' | 'unsafe_medical' | 'inappropriate_photo' | 'other',
-  string
-> = {
-  spam: 'Spam or selling',
-  harassment: 'Harassment or bullying',
-  unsafe_medical: 'Unsafe medical advice',
-  inappropriate_photo: 'Nudity or inappropriate photo',
-  other: 'Something else',
-};

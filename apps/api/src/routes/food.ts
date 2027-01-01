@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   calorieGoalSchema,
   createFoodLogSchema,
+  DEFAULT_CALORIE_GOAL,
   updateFoodLogSchema,
   type FoodSearchResult,
 } from '../shared';
@@ -13,7 +14,6 @@ import { searchCommonFoods, suggestCommonFoods } from '../data/commonFoods';
 const router = Router();
 
 router.use(requireAuth, requireActiveMember);
-const DEFAULT_GOAL = 1600;
 
 function num(v: unknown): number {
   const n = typeof v === 'number' ? v : parseFloat(String(v ?? ''));
@@ -215,7 +215,7 @@ async function getGoal(userId: string): Promise<number> {
     .select('calorie_goal_kcal')
     .eq('id', userId)
     .single();
-  return data?.calorie_goal_kcal ?? DEFAULT_GOAL;
+  return data?.calorie_goal_kcal ?? DEFAULT_CALORIE_GOAL;
 }
 
 function summarize(logs: any[], goal: number, logged_on: string) {
@@ -312,4 +312,3 @@ router.patch('/goal', requireAuth, async (req, res) => {
 });
 
 export default router;
-export { DEFAULT_GOAL as DEFAULT_CALORIE_GOAL };

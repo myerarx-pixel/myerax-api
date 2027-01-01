@@ -4,12 +4,6 @@ export type Units = 'lb_in' | 'kg_cm';
 export type ChartRange = '1m' | '2m' | 'all';
 export type ShotFrequency = 'weekly' | 'every_2_weeks' | 'daily';
 export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
-export type ReportReason =
-  | 'spam'
-  | 'harassment'
-  | 'unsafe_medical'
-  | 'inappropriate_photo'
-  | 'other';
 
 export interface Community {
   id: string;
@@ -38,6 +32,10 @@ export interface Profile {
   calorie_goal_kcal: number | null;
   role?: ProfileRole;
   suspended_at?: string | null;
+  banned_at?: string | null;
+  terms_version?: string | null;
+  privacy_version?: string | null;
+  legal_accepted_at?: string | null;
   deleted_at?: string | null;
   onboarding_completed_at: string | null;
   created_at: string;

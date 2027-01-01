@@ -16,6 +16,7 @@ import injectionScheduleRoutes from './routes/injectionSchedules';
 import announcementRoutes from './routes/announcements';
 import accountRoutes from './routes/account';
 import adminRoutes from './routes/admin';
+import { runModerationDeadlineCheck } from './lib/moderationAlerts';
 import { runReminderTick } from './jobs/reminders';
 
 const app = express();
@@ -35,24 +36,27 @@ app.get('/', (_req, res) => {
   res.status(200).type('html').send('<!doctype html><html><body style="font-family:system-ui;padding:24px"><h1>My Era Rx API</h1><p>OK. <a href="/health">/health</a> · <a href="/legal/delete-account">Delete account</a> · <a href="/legal/delete-account#delete-data">Delete data</a></p></body></html>');
 });
 
-/** Vercel Cron (and manual) — no setInterval on serverless. Always requires CRON_SECRET. */
-app.get('/admin/cron/reminders', async (req, res) => {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) {
-    return res.status(503).json({ error: 'CRON_SECRET is not configured' });
-  }
-  const auth = req.headers.authorization || '';
-  if (auth !== `Bearer ${secret}`) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-  try {
-    await runReminderTick();
-    res.json({ ok: true });
-  } catch (e: any) {
-    console.error('[cron/reminders]', e);
-    res.status(500).json({ error: e?.message || 'Cron failed' });
-  }
-});
+/** Scheduled jobs (no setInterval on serverless). Always require CRON_SECRET. */
+function cron(name: string, run: () => Promise<unknown>): express.RequestHandler {
+  return async (req, res) => {
+    const secret = process.env.CRON_SECRET;
+    if (!secret) return res.status(503).json({ error: 'CRON_SECRET is not configured' });
+    if ((req.headers.authorization || '') !== `Bearer ${secret}`) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    try {
+      const result = await run();
+      return res.json({ ok: true, ...(result && typeof result === 'object' ? result : {}) });
+    } catch (e: any) {
+      console.error(`[cron/${name}]`, e);
+      return res.status(500).json({ error: e?.message || 'Cron failed' });
+    }
+  };
+}
+/** Vercel Cron, daily: announcements, plus the moderation check as a backstop. */
+app.get('/admin/cron/reminders', cron('reminders', runReminderTick));
+/** Every 30 minutes from .github/workflows/moderation-deadlines.yml. */
+app.get('/admin/cron/moderation', cron('moderation', runModerationDeadlineCheck));
 
 /** Public web account-deletion page (Google Play Data safety requirement). */
 app.get('/legal/delete-account', (_req, res) => {

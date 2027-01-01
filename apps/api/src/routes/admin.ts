@@ -1,197 +1,209 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import {
   adminCommunityDecisionSchema,
+  ACTIVE_MODERATION_STATUSES,
+  adminCaseActionSchema,
+  adminMemberActionSchema,
   adminMoveMemberSchema,
-  adminReportActionSchema,
-  adminSuspendSchema,
   createAnnouncementSchema,
+  deadlineState,
 } from '../shared';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { getAdminClient } from '../supabase';
-import { destroyPostMedia } from '../lib/cloudinary';
+import { env } from '../env';
+import { destroyPostMedia, publicIdFromCloudinaryUrl, signedDeliveryUrl } from '../lib/cloudinary';
+import { callRpc } from '../lib/rpc';
 import { hardDeleteUserAccount } from '../lib/hardDeleteUser';
 import { publishAnnouncement } from '../jobs/reminders';
 
 const router = Router();
 router.use(requireAuth, requireAdmin);
 
-router.get('/reports', async (_req, res) => {
+function fail(res: Response, e: any) {
+  return res.status(e.status || 500).json({ error: e.message || String(e), code: e.code });
+}
+
+function signed(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const id = publicIdFromCloudinaryUrl(url);
+  return (id && signedDeliveryUrl(id, url)) || url;
+}
+
+/** People involved, keyed by id. Moderation fields only: no health or tracking data. */
+async function peopleById(ids: (string | null | undefined)[]) {
+  const unique = [...new Set(ids.filter(Boolean))] as string[];
+  if (!unique.length) return new Map<string, any>();
+  const { data } = await getAdminClient()
+    .from('profiles')
+    .select('id, full_name, email, suspended_at, banned_at, created_at')
+    .in('id', unique);
+  return new Map((data || []).map((p: any) => [p.id as string, p]));
+}
+
+type ActionResult = {
+  target_type: 'post' | 'comment' | 'member';
+  target_id: string;
+  user_id: string | null;
+  removed: boolean;
+  ejected: boolean;
+};
+
+/**
+ * The database part is one transaction (status, content, account, audit trail). Then the two things
+ * outside the database: deleting images and closing the sign-in. Access is already cut at that point,
+ * so a failure here is reported as a warning rather than undoing the decision.
+ */
+async function moderate(adminId: string, args: Record<string, unknown>): Promise<ActionResult & { warnings: string[] }> {
+  const result = await callRpc<ActionResult>('apply_moderation_action', { p_admin: adminId, ...args });
   const sb = getAdminClient();
-  const [postsRes, commentsRes, membersRes] = await Promise.all([
-    sb
-      .from('post_reports')
-      .select(
-        'id, reason, status, created_at, reporter_id, post_id, community_posts(id, body, author_id, community_id, removed_at, communities(slug, name))'
-      )
-      .eq('status', 'open')
-      .order('created_at', { ascending: false })
-      .limit(100),
-    sb
-      .from('comment_reports')
-      .select(
-        'id, reason, status, created_at, reporter_id, comment_id, post_comments(id, body, author_id, post_id)'
-      )
-      .eq('status', 'open')
-      .order('created_at', { ascending: false })
-      .limit(100),
-    sb
-      .from('member_reports')
-      .select(
-        'id, reason, status, created_at, reporter_id, reported_user_id, profiles:reported_user_id(id, full_name, email, suspended_at)'
-      )
-      .eq('status', 'open')
-      .order('created_at', { ascending: false })
-      .limit(100),
-  ]);
+  const warnings: string[] = [];
 
-  if (postsRes.error) return res.status(500).json({ error: postsRes.error.message });
-  if (commentsRes.error) return res.status(500).json({ error: commentsRes.error.message });
-  if (membersRes.error) return res.status(500).json({ error: membersRes.error.message });
-
-  const byPost = new Map<string, any>();
-  for (const r of postsRes.data || []) {
-    const postId = r.post_id as string;
-    if (!byPost.has(postId)) {
-      byPost.set(postId, { ...r, report_count: 1, reasons: [r.reason] });
-    } else {
-      const cur = byPost.get(postId);
-      cur.report_count += 1;
-      cur.reasons.push(r.reason);
+  if (result.removed || result.ejected) {
+    let q = sb.from('community_posts').select('id, photo_urls, before_url, after_url').not('removed_at', 'is', null);
+    if (result.ejected) q = q.eq('author_id', result.user_id!);
+    else if (result.target_type === 'post') q = q.eq('id', result.target_id);
+    else q = q.limit(0);
+    const { data: posts } = await q;
+    for (const post of posts || []) {
+      await destroyPostMedia(post);
+      await sb
+        .from('community_posts')
+        .update({ photo_urls: [], before_url: null, after_url: null })
+        .eq('id', post.id);
     }
   }
 
-  const byComment = new Map<string, any>();
-  for (const r of commentsRes.data || []) {
-    const commentId = r.comment_id as string;
-    if (!byComment.has(commentId)) {
-      byComment.set(commentId, { ...r, report_count: 1, reasons: [r.reason] });
-    } else {
-      const cur = byComment.get(commentId);
-      cur.report_count += 1;
-      cur.reasons.push(r.reason);
+  const ban = result.ejected ? '876000h' : args.p_action === 'reinstate_user' ? 'none' : null;
+  if (ban && result.user_id) {
+    const { error } = await sb.auth.admin.updateUserById(result.user_id, { ban_duration: ban });
+    if (error) {
+      warnings.push(`The account is blocked in the app, but its sign-in could not be updated: ${error.message}`);
     }
   }
+  return { ...result, warnings };
+}
 
-  const byMember = new Map<string, any>();
-  for (const r of membersRes.data || []) {
-    const memberId = r.reported_user_id as string;
-    if (!byMember.has(memberId)) {
-      byMember.set(memberId, { ...r, report_count: 1, reasons: [r.reason] });
-    } else {
-      const cur = byMember.get(memberId);
-      cur.report_count += 1;
-      cur.reasons.push(r.reason);
-    }
+router.get('/moderation/summary', async (_req, res) => {
+  const { data, error } = await getAdminClient()
+    .from('moderation_cases')
+    .select('due_at')
+    .in('status', ACTIVE_MODERATION_STATUSES);
+  if (error) return res.status(500).json({ error: error.message });
+  const counts = { open: 0, due_soon: 0, escalated: 0, overdue: 0 };
+  for (const c of data || []) {
+    counts.open += 1;
+    const state = deadlineState(c.due_at);
+    if (state !== 'ok') counts[state] += 1;
   }
-
   return res.json({
-    reports: Array.from(byPost.values()),
-    comment_reports: Array.from(byComment.values()),
-    member_reports: Array.from(byMember.values()),
+    ...counts,
+    alert_channels: {
+      email: !!(env.resendApiKey && env.moderationEmailFrom && env.moderationEmails.length),
+      webhook: !!env.moderationWebhookUrl,
+    },
   });
 });
 
-router.post('/reports/:id/action', async (req, res) => {
-  const parsed = adminReportActionSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-
-  const sb = getAdminClient();
-  const { data: report, error: fetchErr } = await sb
-    .from('post_reports')
-    .select('id, post_id')
-    .eq('id', req.params.id)
-    .maybeSingle();
-  if (fetchErr || !report) return res.status(404).json({ error: 'Report not found' });
-
-  const status = parsed.data.action === 'remove' ? 'removed' : 'kept';
-  const now = new Date().toISOString();
-
-  await sb
-    .from('post_reports')
-    .update({ status, reviewed_at: now, reviewed_by: req.user!.id })
-    .eq('post_id', report.post_id)
-    .eq('status', 'open');
-
-  if (parsed.data.action === 'remove') {
-    const { data: post } = await sb
-      .from('community_posts')
-      .select('id, photo_urls, before_url, after_url')
-      .eq('id', report.post_id)
-      .maybeSingle();
-    if (post) await destroyPostMedia(post);
-    await sb
-      .from('community_posts')
-      .update({
-        removed_at: now,
-        removed_by: req.user!.id,
-        moderation_status: 'rejected',
-        photo_urls: [],
-        before_url: null,
-        after_url: null,
-      })
-      .eq('id', report.post_id);
-  }
-
-  return res.json({ ok: true, status });
+router.get('/moderation/cases', async (req, res) => {
+  const filter = String(req.query.status || 'active');
+  let q = getAdminClient().from('moderation_cases').select('*').limit(200);
+  if (filter === 'active') q = q.in('status', ACTIVE_MODERATION_STATUSES).order('due_at', { ascending: true });
+  else if (filter === 'closed') q = q.in('status', ['resolved', 'dismissed']).order('closed_at', { ascending: false });
+  else q = q.order('created_at', { ascending: false });
+  const { data, error } = await q;
+  if (error) return res.status(500).json({ error: error.message });
+  const people = await peopleById((data || []).map((c: any) => c.reported_user_id));
+  return res.json({
+    cases: (data || []).map((c: any) => ({ ...c, reported_user: people.get(c.reported_user_id) || null })),
+  });
 });
 
-router.post('/comment-reports/:id/action', async (req, res) => {
-  const parsed = adminReportActionSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-
+router.get('/moderation/cases/:id', async (req, res) => {
   const sb = getAdminClient();
-  const { data: report, error: fetchErr } = await sb
-    .from('comment_reports')
-    .select('id, comment_id')
-    .eq('id', req.params.id)
-    .maybeSingle();
-  if (fetchErr || !report) return res.status(404).json({ error: 'Report not found' });
+  const { data: c, error } = await sb.from('moderation_cases').select('*').eq('id', req.params.id).maybeSingle();
+  if (error || !c) return res.status(404).json({ error: 'Case not found' });
 
-  const status = parsed.data.action === 'remove' ? 'removed' : 'kept';
-  const now = new Date().toISOString();
+  const cols = 'id, reason, details, status, created_at, reporter_id';
+  const [posts, comments, members, blocks, actions, alerts, history] = await Promise.all([
+    sb.from('post_reports').select(cols).eq('case_id', c.id),
+    sb.from('comment_reports').select(cols).eq('case_id', c.id),
+    sb.from('member_reports').select(cols).eq('case_id', c.id),
+    sb.from('hidden_members').select('user_id, created_at').eq('case_id', c.id),
+    sb.from('moderation_actions').select('*').eq('case_id', c.id).order('created_at', { ascending: true }),
+    sb.from('moderation_notifications').select('*').eq('case_id', c.id).order('created_at', { ascending: true }),
+    c.reported_user_id
+      ? sb
+          .from('moderation_cases')
+          .select('id, target_type, status, resolution, report_count, block_count, created_at, snapshot')
+          .eq('reported_user_id', c.reported_user_id)
+          .neq('id', c.id)
+          .order('created_at', { ascending: false })
+          .limit(50)
+      : Promise.resolve({ data: [] as any[] }),
+  ]);
+  const reports = [...(posts.data || []), ...(comments.data || []), ...(members.data || [])].sort((a, b) =>
+    a.created_at.localeCompare(b.created_at)
+  );
+  const people = await peopleById([
+    c.reported_user_id,
+    ...reports.map((r) => r.reporter_id),
+    ...(blocks.data || []).map((b: any) => b.user_id),
+  ]);
 
-  await sb
-    .from('comment_reports')
-    .update({ status, reviewed_at: now, reviewed_by: req.user!.id })
-    .eq('comment_id', report.comment_id)
-    .eq('status', 'open');
+  const live =
+    c.target_type === 'post'
+      ? await sb.from('community_posts').select('removed_at').eq('id', c.target_id).maybeSingle()
+      : c.target_type === 'comment'
+        ? await sb.from('post_comments').select('removed_at').eq('id', c.target_id).maybeSingle()
+        : null;
 
-  if (parsed.data.action === 'remove') {
-    await sb.from('post_comments').delete().eq('id', report.comment_id);
-  }
-
-  return res.json({ ok: true, status });
+  return res.json({
+    case: {
+      ...c,
+      snapshot: {
+        ...c.snapshot,
+        photo_urls: (c.snapshot?.photo_urls || []).map(signed),
+        before_url: signed(c.snapshot?.before_url),
+        after_url: signed(c.snapshot?.after_url),
+      },
+      reported_user: people.get(c.reported_user_id) || null,
+    },
+    content_state: !live ? null : !live.data ? 'deleted_by_author' : live.data.removed_at ? 'removed' : 'live',
+    reports: reports.map((r) => ({ ...r, reporter: people.get(r.reporter_id) || null })),
+    blocks: (blocks.data || []).map((b: any) => ({ ...b, blocker: people.get(b.user_id) || null })),
+    actions: actions.data || [],
+    alerts: alerts.data || [],
+    user_history: history.data || [],
+  });
 });
 
-router.post('/member-reports/:id/action', async (req, res) => {
-  const parsed = adminReportActionSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-
-  const sb = getAdminClient();
-  const { data: report, error: fetchErr } = await sb
-    .from('member_reports')
-    .select('id, reported_user_id')
-    .eq('id', req.params.id)
-    .maybeSingle();
-  if (fetchErr || !report) return res.status(404).json({ error: 'Report not found' });
-
-  const status = parsed.data.action === 'remove' ? 'removed' : 'kept';
-  const now = new Date().toISOString();
-
-  await sb
-    .from('member_reports')
-    .update({ status, reviewed_at: now, reviewed_by: req.user!.id })
-    .eq('reported_user_id', report.reported_user_id)
-    .eq('status', 'open');
-
-  if (parsed.data.action === 'remove') {
-    await sb
-      .from('profiles')
-      .update({ suspended_at: now, updated_at: now })
-      .eq('id', report.reported_user_id);
+router.post('/moderation/cases/:id/action', async (req, res) => {
+  const parsed = adminCaseActionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Unknown action' });
+  try {
+    const result = await moderate(req.user!.id, {
+      p_action: parsed.data.action,
+      p_note: parsed.data.note ?? null,
+      p_case_id: req.params.id,
+    });
+    return res.json({ ok: true, warnings: result.warnings });
+  } catch (e: any) {
+    return fail(res, e);
   }
+});
 
-  return res.json({ ok: true, status });
+/** Audit trail, newest first. */
+router.get('/moderation/actions', async (_req, res) => {
+  const { data, error } = await getAdminClient()
+    .from('moderation_actions')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (error) return res.status(500).json({ error: error.message });
+  const people = await peopleById((data || []).map((a: any) => a.target_user_id));
+  return res.json({
+    actions: (data || []).map((a: any) => ({ ...a, target_user: people.get(a.target_user_id) || null })),
+  });
 });
 
 router.get('/posts', async (req, res) => {
@@ -226,40 +238,16 @@ router.post('/posts/:id/moderate', async (req, res) => {
   if (decision !== 'approved' && decision !== 'rejected') {
     return res.status(400).json({ error: 'decision must be approved or rejected' });
   }
-  const sb = getAdminClient();
-  const { data: existing, error: findErr } = await sb
-    .from('community_posts')
-    .select('id, photo_urls, before_url, after_url, removed_at')
-    .eq('id', req.params.id)
-    .maybeSingle();
-  if (findErr) return res.status(500).json({ error: findErr.message });
-  if (!existing) return res.status(404).json({ error: 'Post not found' });
-
-  const patch: Record<string, unknown> = {
-    moderation_status: decision,
-    updated_at: new Date().toISOString(),
-  };
-  if (decision === 'rejected') {
-    await destroyPostMedia(existing);
-    patch.removed_at = new Date().toISOString();
-    patch.removed_by = req.user!.id;
-    patch.photo_urls = [];
-    patch.before_url = null;
-    patch.after_url = null;
-  } else {
-    patch.removed_at = null;
-    patch.removed_by = null;
+  try {
+    const result = await moderate(req.user!.id, {
+      p_action: decision === 'rejected' ? 'remove_content' : 'restore_content',
+      p_target_type: 'post',
+      p_target_id: req.params.id,
+    });
+    return res.json({ ok: true, warnings: result.warnings });
+  } catch (e: any) {
+    return fail(res, e);
   }
-
-  const { data, error } = await sb
-    .from('community_posts')
-    .update(patch)
-    .eq('id', req.params.id)
-    .select('id, moderation_status, removed_at')
-    .maybeSingle();
-  if (error) return res.status(500).json({ error: error.message });
-  if (!data) return res.status(404).json({ error: 'Post not found' });
-  return res.json({ post: data });
 });
 
 router.get('/deletion-requests', async (_req, res) => {
@@ -318,7 +306,7 @@ router.get('/members', async (_req, res) => {
   const { data, error } = await getAdminClient()
     .from('profiles')
     .select(
-      'id, full_name, email, gender, community_id, role, suspended_at, deleted_at, created_at, communities(slug, name)'
+      'id, full_name, email, gender, community_id, role, suspended_at, banned_at, deleted_at, created_at, communities(slug, name)'
     )
     .is('deleted_at', null)
     .order('created_at', { ascending: false })
@@ -327,18 +315,20 @@ router.get('/members', async (_req, res) => {
   return res.json({ members: data || [] });
 });
 
-router.post('/members/:id/suspend', async (req, res) => {
-  const parsed = adminSuspendSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
-  const { error } = await getAdminClient()
-    .from('profiles')
-    .update({
-      suspended_at: parsed.data.suspend ? new Date().toISOString() : null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', req.params.id);
-  if (error) return res.status(500).json({ error: error.message });
-  return res.json({ ok: true });
+router.post('/members/:id/action', async (req, res) => {
+  const parsed = adminMemberActionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'Unknown action' });
+  try {
+    const result = await moderate(req.user!.id, {
+      p_action: parsed.data.action,
+      p_note: parsed.data.note ?? null,
+      p_target_type: 'member',
+      p_target_id: req.params.id,
+    });
+    return res.json({ ok: true, warnings: result.warnings });
+  } catch (e: any) {
+    return fail(res, e);
+  }
 });
 
 router.post('/members/:id/move', async (req, res) => {

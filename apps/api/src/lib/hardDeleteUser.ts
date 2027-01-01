@@ -1,3 +1,4 @@
+import { ACTIVE_MODERATION_STATUSES } from '../shared';
 import { getAdminClient } from '../supabase';
 import { destroyCloudinaryAsset, publicIdFromCloudinaryUrl } from './cloudinary';
 import { revokeAppleIdentityIfNeeded } from './appleRevoke';
@@ -14,6 +15,25 @@ async function detachUser(userId: string) {
     sb.from('community_change_requests').update({ decided_by: null }).eq('decided_by', userId),
     sb.from('account_deletion_requests').update({ processed_by: null }).eq('processed_by', userId),
   ]);
+}
+
+/**
+ * Moderation cases outlive the account, but the member's name and content do not.
+ * An ejected member's email hash stays in banned_identities, so deleting is not a way back in.
+ */
+async function scrubModerationCases(userId: string) {
+  const sb = getAdminClient();
+  const now = new Date().toISOString();
+  await sb
+    .from('moderation_cases')
+    .update({ status: 'resolved', resolution: 'account_deleted', closed_at: now })
+    .eq('reported_user_id', userId)
+    .in('status', ACTIVE_MODERATION_STATUSES);
+  const { error } = await sb
+    .from('moderation_cases')
+    .update({ snapshot: { account_deleted: true }, updated_at: now })
+    .eq('reported_user_id', userId);
+  if (error) throw new Error(error.message);
 }
 
 /** Collect Cloudinary public_ids owned by the user before auth delete cascades rows. */
@@ -62,6 +82,7 @@ export async function hardDeleteUserAccount(userId: string): Promise<void> {
   const sb = getAdminClient();
   await revokeAppleIdentityIfNeeded(userId);
   await collectAndDestroyMedia(userId);
+  await scrubModerationCases(userId);
   await detachUser(userId);
   const { error } = await sb.auth.admin.deleteUser(userId);
   if (error) throw new Error(error.message);

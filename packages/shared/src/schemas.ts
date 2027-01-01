@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MODERATION_ACTIONS, REPORT_DETAILS_MAX, REPORT_REASONS } from './moderation';
 
 export const genderSchema = z.enum(['woman', 'man', 'non_binary', 'other']);
 export const communitySlugSchema = z.enum(['women', 'men']);
@@ -54,6 +55,20 @@ export const acceptLegalSchema = z.object({
   privacy_version: z.string().min(1).max(40),
   health_consent_version: z.string().min(1).max(40),
   age_confirmed: z.literal(true),
+  platform: z.enum(['ios', 'android', 'web']).optional(),
+  app_version: z.string().max(40).optional(),
+});
+
+const clientInfo = {
+  platform: z.enum(['ios', 'android', 'web']).optional(),
+  app_version: z.string().max(40).optional(),
+};
+
+/** Terms / Privacy acceptance on its own (sign-in and re-acceptance). */
+export const acceptTermsSchema = z.object({
+  terms_version: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  privacy_version: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  ...clientInfo,
 });
 
 export const createRegimenSchema = z.object({
@@ -163,13 +178,8 @@ export const calorieGoalSchema = z.object({
   calorie_goal_kcal: z.number().int().min(800).max(6000),
 });
 
-export const reportReasonSchema = z.enum([
-  'spam',
-  'harassment',
-  'unsafe_medical',
-  'inappropriate_photo',
-  'other',
-]);
+export const reportReasonSchema = z.enum(REPORT_REASONS);
+const reportDetailsSchema = z.string().trim().max(REPORT_DETAILS_MAX).nullable().optional();
 
 export const createPostSchema = z.object({
   body: z.string().min(1).max(2000),
@@ -187,19 +197,25 @@ export const createCommentSchema = z.object({
 
 export const reportPostSchema = z.object({
   reason: reportReasonSchema,
+  details: reportDetailsSchema,
   hide_author: z.boolean().optional().default(false),
 });
 
 export const reportCommentSchema = z.object({
   reason: reportReasonSchema,
+  details: reportDetailsSchema,
 });
 
 export const reportMemberSchema = z.object({
   reason: reportReasonSchema,
+  details: reportDetailsSchema,
 });
 
+/** Block a member. `post_id` / `comment_id` tell moderators what prompted it. */
 export const hideMemberSchema = z.object({
   hidden_user_id: z.string().uuid(),
+  post_id: z.string().uuid().nullable().optional(),
+  comment_id: z.string().uuid().nullable().optional(),
 });
 
 export const shotFrequencySchema = z.enum(['weekly', 'every_2_weeks', 'daily']);
@@ -236,12 +252,16 @@ export const createAnnouncementSchema = z.object({
   publish_now: z.boolean().optional().default(true),
 });
 
-export const adminReportActionSchema = z.object({
-  action: z.enum(['remove', 'keep']),
+const adminNoteSchema = z.string().trim().max(1000).nullable().optional();
+
+export const adminCaseActionSchema = z.object({
+  action: z.enum(MODERATION_ACTIONS),
+  note: adminNoteSchema,
 });
 
-export const adminSuspendSchema = z.object({
-  suspend: z.boolean(),
+export const adminMemberActionSchema = z.object({
+  action: z.enum(['suspend_user', 'eject_user', 'reinstate_user']),
+  note: adminNoteSchema,
 });
 
 export const adminCommunityDecisionSchema = z.object({

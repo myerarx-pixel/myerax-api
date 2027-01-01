@@ -1,10 +1,15 @@
 import { Router } from 'express';
 import {
   acceptLegalSchema,
+  acceptTermsSchema,
   communityForGender,
+  DEFAULT_CALORIE_GOAL,
   missingConsentItems,
   missingConsentMessage,
   onboardingSchema,
+  PRIVACY_VERSION,
+  TERMS_VERSION,
+  termsMeetMinimum,
   updateProfileSchema,
 } from '../shared';
 import { requireAuth, requireActiveMember } from '../middleware/auth';
@@ -50,37 +55,77 @@ router.patch('/profile', requireAuth, async (req, res) => {
   return res.json({ profile: data });
 });
 
+/** Latest acceptance goes on the profile; every acceptance is kept in user_terms_acceptances. */
+async function recordAcceptance(
+  userId: string,
+  input: { terms_version: string; privacy_version: string; platform?: string; app_version?: string },
+  extra: Record<string, unknown> = {}
+) {
+  if (input.terms_version > TERMS_VERSION || input.privacy_version > PRIVACY_VERSION) {
+    throw Object.assign(new Error('Unknown Terms version'), { status: 400 });
+  }
+  const now = new Date().toISOString();
+  const sb = getAdminClient();
+  const { error: logErr } = await sb.from('user_terms_acceptances').insert({
+    user_id: userId,
+    terms_version: input.terms_version,
+    privacy_version: input.privacy_version,
+    platform: input.platform ?? null,
+    app_version: input.app_version ?? null,
+    accepted_at: now,
+  });
+  if (logErr) throw new Error(logErr.message);
+  const { data, error } = await sb
+    .from('profiles')
+    .update({
+      terms_version: input.terms_version,
+      privacy_version: input.privacy_version,
+      legal_accepted_at: now,
+      updated_at: now,
+      ...extra,
+    })
+    .eq('id', userId)
+    .select('*, community:communities(*)')
+    .single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+/** Terms + Privacy only: signing in to an existing account, or accepting an updated version. */
+router.post('/accept-terms', async (req, res) => {
+  const parsed = acceptTermsSchema.safeParse(req.body || {});
+  if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
+  try {
+    return res.json({ profile: await recordAcceptance(req.user!.id, parsed.data) });
+  } catch (e: any) {
+    return res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
 /** Persist Terms + Privacy + health consent + age confirmation. */
 router.post('/accept-legal', async (req, res) => {
   const parsed = acceptLegalSchema.safeParse(req.body || {});
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.flatten() });
   }
-  const now = new Date().toISOString();
-  const sb = getAdminClient();
-  const { data, error } = await sb
-    .from('profiles')
-    .update({
-      terms_version: parsed.data.terms_version,
-      privacy_version: parsed.data.privacy_version,
-      legal_accepted_at: now,
+  try {
+    const now = new Date().toISOString();
+    const data = await recordAcceptance(req.user!.id, parsed.data, {
       age_confirmed_at: now,
       health_consent_version: parsed.data.health_consent_version,
       health_consent_accepted_at: now,
-      updated_at: now,
-    })
-    .eq('id', req.user!.id)
-    .select('*, community:communities(*)')
-    .single();
-  if (error) return res.status(500).json({ error: error.message });
-  return res.json({
-    profile: data,
-    accepted_at: data?.legal_accepted_at,
-    terms_version: data?.terms_version,
-    privacy_version: data?.privacy_version,
-    health_consent_version: data?.health_consent_version,
-    age_confirmed_at: data?.age_confirmed_at,
-  });
+    });
+    return res.json({
+      profile: data,
+      accepted_at: data?.legal_accepted_at,
+      terms_version: data?.terms_version,
+      privacy_version: data?.privacy_version,
+      health_consent_version: data?.health_consent_version,
+      age_confirmed_at: data?.age_confirmed_at,
+    });
+  } catch (e: any) {
+    return res.status(e.status || 500).json({ error: e.message });
+  }
 });
 
 router.post('/onboarding', requireAuth, async (req, res) => {
@@ -93,10 +138,13 @@ router.post('/onboarding', requireAuth, async (req, res) => {
 
   const { data: existing, error: existingErr } = await sb
     .from('profiles')
-    .select('age_confirmed_at, health_consent_accepted_at')
+    .select('age_confirmed_at, health_consent_accepted_at, terms_version, legal_accepted_at')
     .eq('id', req.user!.id)
     .maybeSingle();
   if (existingErr) return res.status(500).json({ error: existingErr.message });
+  if (!termsMeetMinimum(existing)) {
+    return res.status(403).json({ error: 'Accept the Terms of Use before finishing setup.', code: 'TERMS_REQUIRED' });
+  }
   const missing = missingConsentItems(existing);
   const consentError = missingConsentMessage(missing);
   if (consentError) {
@@ -201,7 +249,7 @@ router.get('/today', requireAuth, async (req, res) => {
       Math.round(logs.reduce((s, l) => s + Number(l.carbs_g || 0), 0) * 10) / 10;
     const fat_g =
       Math.round(logs.reduce((s, l) => s + Number(l.fat_g || 0), 0) * 10) / 10;
-    const calorie_goal_kcal = profile.calorie_goal_kcal ?? 1600;
+    const calorie_goal_kcal = profile.calorie_goal_kcal ?? DEFAULT_CALORIE_GOAL;
 
     let next_shot_label: string | null = null;
     if (activeDoses.length) {
